@@ -1,0 +1,13 @@
+modelo,competencia,erro_medio,acerto_exato,acerto_vizinho,qwk
+referencia_media,c1,24.1357,0.4952,0.93,0.0
+referencia_media,c2,33.8918,0.3362,0.8494,0.0
+referencia_media,c3,32.6193,0.3966,0.8399,0.0
+referencia_media,c4,39.4486,0.3086,0.755,0.0
+referencia_media,c5,50.9438,0.2397,0.5938,0.0
+referencia_media,total,172.1315,0.0923,0.193,0.0
+qwen3_qlora,c1,20.9968,0.562,0.9417,0.3158
+qwen3_qlora,c2,27.6988,0.4475,0.8971,0.3178
+qwen3_qlora,c3,29.3955,0.4358,0.8484,0.3264
+qwen3_qlora,c4,31.0498,0.4125,0.8473,0.3976
+qwen3_qlora,c5,46.7869,0.3086,0.6373,0.2767
+qwen3_qlora,total,136.246,0.1103,0.3054,0.4219
