@@ -1,4 +1,4 @@
-"""Ajusta o Qwen3-1.7B com QLoRA para prever as notas das competências e avalia no conjunto de teste.
+"""Ajusta o mmBERT-small para prever as notas das competências e avalia no conjunto de teste.
 
 Uso:
     python -m redacao.treino                  treino completo
@@ -20,19 +20,20 @@ from redacao.config import (
     ARQUIVO_REDACOES,
     ARQUIVO_RESULTADOS,
     COMPETENCIAS,
+    NOME_MODELO,
     NOTA_MAXIMA,
     PASTA_MODELO_TREINADO,
     PASTA_MODELOS,
     SEMENTE,
 )
 from redacao.entrada import entradas
-from redacao.modelo import ConfigLora, carregar_modelo_treinado, carregar_tokenizador, novo_modelo, prever
+from redacao.modelo import carregar_modelo_treinado, carregar_tokenizador, novo_modelo, prever
 
 
 @dataclass(frozen=True)
 class ConfigTreino:
-    epocas: int = 1
-    taxa_aprendizado: float = 5e-5
+    epocas: int = 4
+    taxa_aprendizado: float = 3e-5
     acumulacao: int = 8
     aquecimento: float = 0.05
     semente: int = SEMENTE
@@ -43,11 +44,11 @@ def _alvos(redacoes: pd.DataFrame) -> np.ndarray:
 
 
 def treinar(treino: pd.DataFrame, validacao: pd.DataFrame, config: ConfigTreino, destino) -> None:
-    """Treina e salva os adaptadores da época com menor erro na validação."""
+    """Treina e salva o modelo da época com menor erro na validação."""
     torch.manual_seed(config.semente)
     rng = np.random.default_rng(config.semente)
     tokenizador = carregar_tokenizador()
-    modelo = novo_modelo(tokenizador)
+    modelo = novo_modelo()
     parametros = [p for p in modelo.parameters() if p.requires_grad]
     otimizador = torch.optim.AdamW(parametros, lr=config.taxa_aprendizado, weight_decay=0.01)
     passos = config.epocas * int(np.ceil(len(treino) / config.acumulacao))
@@ -95,19 +96,26 @@ def treinar(treino: pd.DataFrame, validacao: pd.DataFrame, config: ConfigTreino,
             print(f"melhor modelo salvo em {destino}", flush=True)
 
     (destino / "treino.json").write_text(
-        json.dumps({"treino": asdict(config), "lora": asdict(ConfigLora()), "melhor_erro_validacao": melhor_erro}),
-        encoding="utf-8",
+        json.dumps({"treino": asdict(config), "melhor_erro_validacao": melhor_erro}), encoding="utf-8"
     )
 
 
 def avaliar_no_teste(destino, treino: pd.DataFrame, teste: pd.DataFrame) -> pd.DataFrame:
-    tokenizador = carregar_tokenizador()
-    modelo = carregar_modelo_treinado(destino, tokenizador)
+    tokenizador = carregar_tokenizador(destino)
+    modelo = carregar_modelo_treinado(destino)
     resultados = {
         "referencia_media": avaliar(teste, referencia_media(treino, teste)),
-        "qwen3_qlora": avaliar(teste, prever(modelo, tokenizador, entradas(teste))),
+        NOME_MODELO: avaliar(teste, prever(modelo, tokenizador, entradas(teste))),
     }
-    return pd.concat(resultados, names=["modelo"]).round(4)
+    return pd.concat(resultados, names=["modelo"]).round(4).reset_index()
+
+
+def salvar_resultados(tabela: pd.DataFrame) -> None:
+    """Atualiza as linhas destes modelos e mantém as dos outros modelos já avaliados no mesmo teste."""
+    if ARQUIVO_RESULTADOS.exists():
+        anteriores = pd.read_csv(ARQUIVO_RESULTADOS)
+        tabela = pd.concat([anteriores[~anteriores.modelo.isin(tabela.modelo)], tabela])
+    tabela.to_csv(ARQUIVO_RESULTADOS, index=False)
 
 
 def main() -> None:
@@ -123,15 +131,15 @@ def main() -> None:
             nome: tabela.sample(min(args.limite, len(tabela)), random_state=SEMENTE)
             for nome, tabela in divisoes.items()
         }
-    destino = PASTA_MODELOS / "qwen3-1.7b-qlora-teste" if args.limite else PASTA_MODELO_TREINADO
+    destino = PASTA_MODELOS / "mmbert-small-teste" if args.limite else PASTA_MODELO_TREINADO
     destino.mkdir(parents=True, exist_ok=True)
 
     treinar(divisoes["treino"], divisoes["validacao"], ConfigTreino(epocas=args.epocas), destino)
     tabela = avaliar_no_teste(destino, divisoes["treino"], divisoes["teste"])
     print("\nRESULTADO NO TESTE (temas nunca vistos):")
-    print(tabela.to_string())
+    print(tabela.to_string(index=False))
     if not args.limite:
-        tabela.to_csv(ARQUIVO_RESULTADOS)
+        salvar_resultados(tabela)
 
 
 if __name__ == "__main__":

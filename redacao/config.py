@@ -27,4 +27,5 @@ FRACAO_VALIDACAO = 0.15
 
 AUTOR = "rcardoo"
 URL_AUTOR = "https://github.com/rcardoo"
-PASTA_MODELO_TREINADO = PASTA_MODELOS / "qwen3-1.7b-qlora"
+PASTA_MODELO_TREINADO = PASTA_MODELOS / "mmbert-small"
+NOME_MODELO = "mmbert_small"

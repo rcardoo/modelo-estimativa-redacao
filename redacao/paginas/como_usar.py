@@ -17,7 +17,7 @@ def pagina_como_usar() -> None:
     st.markdown("""
 1. Na página **Corrigir redação**, escreva o **tema** da sua redação, do jeito que ele aparece na proposta.
 2. Cole o **texto da redação**, com os parágrafos separados por uma linha.
-3. Clique em **Estimar nota**. Na primeira vez, pode levar cerca de um minuto; depois, só alguns segundos.
+3. Clique em **Estimar nota**. Na primeira vez, pode levar alguns segundos a mais; depois, a nota sai na hora.
 4. Veja a nota de cada competência e a nota total.
 """)
 

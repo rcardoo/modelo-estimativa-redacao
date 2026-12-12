@@ -1,10 +1,9 @@
 --extra-index-url https://download.pytorch.org/whl/cu128
 torch==2.9.1
 transformers>=5.0
-peft>=0.22
-bitsandbytes>=0.50
-accelerate>=1.0
 pandas>=2.2
 numpy>=2.0
 scikit-learn>=1.5
 streamlit>=1.50
+onnx>=1.17
+onnxruntime>=1.20

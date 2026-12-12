@@ -4,22 +4,19 @@ import pandas as pd
 import streamlit as st
 
 from redacao.avaliacao import arredondar_nota
-from redacao.config import ARQUIVO_RESULTADOS, COMPETENCIAS, NOMES_COMPETENCIAS, PASTA_MODELO_TREINADO
+from redacao.config import ARQUIVO_RESULTADOS, COMPETENCIAS, NOME_MODELO, NOMES_COMPETENCIAS, PASTA_MODELO_TREINADO
 from redacao.entrada import montar_entrada
 
 MINIMO_PALAVRAS = 50
 
 
-@st.cache_resource(show_spinner="Carregando o modelo (leva cerca de 1 minuto na primeira vez)...")
+@st.cache_resource(show_spinner="Carregando o modelo (leva alguns segundos na primeira vez)...")
 def _carregar():
-    import torch
-
     from redacao.modelo import carregar_modelo_treinado, carregar_tokenizador
 
-    if not torch.cuda.is_available() or not (PASTA_MODELO_TREINADO / "adapter_model.safetensors").exists():
+    if not (PASTA_MODELO_TREINADO / "config.json").exists():
         raise RuntimeError("corretor indisponível")
-    tokenizador = carregar_tokenizador()
-    return carregar_modelo_treinado(PASTA_MODELO_TREINADO, tokenizador), tokenizador
+    return carregar_modelo_treinado(PASTA_MODELO_TREINADO), carregar_tokenizador(PASTA_MODELO_TREINADO)
 
 
 @st.cache_data
@@ -28,8 +25,8 @@ def _margens() -> dict[str, float]:
     if not ARQUIVO_RESULTADOS.exists():
         return {}
     resultados = pd.read_csv(ARQUIVO_RESULTADOS)
-    qwen = resultados[resultados.modelo == "qwen3_qlora"].set_index("competencia")
-    return qwen.erro_medio.to_dict()
+    modelo = resultados[resultados.modelo == NOME_MODELO].set_index("competencia")
+    return modelo.erro_medio.to_dict()
 
 
 def _mostrar_resultado(notas: dict[str, int], margens: dict[str, float]) -> None:

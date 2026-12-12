@@ -1,34 +1,39 @@
-"""Página "Área do programador": dados, modelo, treino, avaliação, resultados e como rodar."""
+"""Página "Área do programador": dados, modelos, treino, avaliação, resultados e como rodar."""
 
 import pandas as pd
 import streamlit as st
 
-from redacao.config import ARQUIVO_RESULTADOS, AUTOR, NOMES_COMPETENCIAS, URL_AUTOR
+from redacao.config import ARQUIVO_RESULTADOS, AUTOR, NOME_MODELO, NOMES_COMPETENCIAS, URL_AUTOR
 
-NOMES_MODELOS = {"referencia_media": "Chutar a nota média", "qwen3_qlora": "Qwen3-1.7B ajustado"}
+NOMES_MODELOS = {
+    "referencia_media": "Chutar a média",
+    "qwen3_qlora": "Qwen3-1.7B (QLoRA)",
+    NOME_MODELO: "mmBERT-small (em uso)",
+}
 
 
-def _tabela_resultados() -> pd.DataFrame | None:
+def _tabela(valor: str) -> pd.DataFrame | None:
     if not ARQUIVO_RESULTADOS.exists():
         return None
     resultados = pd.read_csv(ARQUIVO_RESULTADOS)
-    resultados["modelo"] = resultados.modelo.map(NOMES_MODELOS)
+    resultados = resultados[resultados.modelo.isin(NOMES_MODELOS)]
     rotulos = {c: f"{c.upper()} · {nome}" for c, nome in NOMES_COMPETENCIAS.items()} | {"total": "Nota total"}
-    resultados["competencia"] = resultados.competencia.map(rotulos)
-    tabela = resultados.pivot(index="competencia", columns="modelo", values="erro_medio").loc[list(rotulos.values())]
-    tabela = tabela[list(NOMES_MODELOS.values())]
-    tabela.index.name = "Erro médio (pontos)"
+    tabela = resultados.pivot(index="competencia", columns="modelo", values=valor)
+    tabela = tabela.loc[list(rotulos), [m for m in NOMES_MODELOS if m in tabela.columns]]
+    tabela.index = tabela.index.map(rotulos)
+    tabela = tabela.rename(columns=NOMES_MODELOS)
+    tabela.index.name = None
     tabela.columns.name = None
-    qwk = resultados.pivot(index="competencia", columns="modelo", values="qwk").loc[list(rotulos.values())]
-    tabela["Concordância (QWK) do modelo"] = qwk[NOMES_MODELOS["qwen3_qlora"]]
-    return tabela.map(lambda v: f"{v:.2f}".replace(".", ",") if v < 1 else f"{v:.0f}")
+    if valor == "qwk":
+        return tabela.drop(columns=NOMES_MODELOS["referencia_media"]).map(lambda v: f"{v:.2f}".replace(".", ","))
+    return tabela.map(lambda v: f"{v:.0f}")
 
 
 def pagina_programador() -> None:
     st.title("🧑‍💻 Área do programador")
     st.markdown("""
 Projeto de estudo de **Aprendizado de Máquina supervisionado**: regressão das cinco notas de competência da
-redação do ENEM a partir do texto, com ajuste fino de um modelo de linguagem.
+redação do ENEM a partir do texto, com ajuste fino de modelos de linguagem.
 """)
 
     st.header("Dados")
@@ -44,47 +49,80 @@ redação do ENEM a partir do texto, com ajuste fino de um modelo de linguagem.
   poderia associar tema a nota, e o teste ficaria otimista.
 """)
 
-    st.header("Modelo e treino")
+    st.header("Dois modelos, o mesmo teste")
     st.markdown("""
-| Item | Valor |
-|---|---|
-| Modelo base | [Qwen/Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B) (Apache-2.0) |
-| Cabeça | regressão com 5 saídas (`AutoModelForSequenceClassification`, alvo = nota / 200) |
-| Entrada | `Tema: <título>` + `Redação:` + texto, sem truncamento (máx. ~1.400 tokens no corpus) |
-| Quantização | 4 bits NF4 com dupla quantização, cálculo em bfloat16 (bitsandbytes) |
-| LoRA | rank 16, alpha 32, dropout 0,05, em `q/k/v/o_proj` e `gate/up/down_proj`: 17,4 M parâmetros treináveis (1%) |
-| Otimização | AdamW, taxa 5e-5, 5% de aquecimento e decaimento linear, acumulação de 8, 1 época, MSE |
-| Memória | pico de ~2,2 GB de VRAM na maior redação, com gradient checkpointing |
-| Tempo | ~71 min de treino numa RTX 3050 Laptop de 4 GB |
-| Pós-processamento | arredondamento para o múltiplo de 40 mais próximo, limitado a [0, 200] |
+O projeto tem duas versões, treinadas com os mesmos dados e avaliadas no mesmo teste:
+
+| | mmBERT-small (esta versão) | Qwen3-1.7B (branch `main`) |
+|---|---|---|
+| Tipo | codificador (lê e pontua) | decodificador (modelo generativo) |
+| Parâmetros | 140 milhões | 1,7 bilhão |
+| Ajuste | fine-tuning completo | QLoRA: 4 bits + adaptadores LoRA (1% dos parâmetros) |
+| Precisa de GPU para usar? | **não** | sim (NVIDIA, por causa dos 4 bits) |
+| Tempo de treino (RTX 3050 4 GB) | ~40 min (4 épocas de ~9 min) | ~71 min (1 época) |
+| Tempo por redação | ~0,04 s na GPU, ~0,2 s na CPU (ONNX) | ~0,3 s na GPU |
+
+**Por que usar o menor:** com um erro parecido, ele roda em qualquer computador e até **dentro do navegador**,
+o que permite deixar o corretor online sem servidor com placa de vídeo. O Qwen continua disponível na branch
+`main` para quem quiser comparar.
 """)
 
     st.header("Resultados no teste")
     st.markdown("943 redações de 23 temas nunca vistos. A referência é prever sempre a média do treino.")
-    tabela = _tabela_resultados()
-    if tabela is not None:
-        st.dataframe(tabela, use_container_width=True)
+    st.markdown("**Erro médio (pontos)**")
+    erro = _tabela("erro_medio")
+    if erro is not None:
+        st.dataframe(erro, use_container_width=True)
+    st.markdown("**Concordância com os corretores (QWK)**")
+    qwk = _tabela("qwk")
+    if qwk is not None:
+        st.dataframe(qwk, use_container_width=True)
     st.markdown("""
-- O erro na nota total cai de **172** para **136** pontos (cerca de 21%).
-- **QWK** é o kappa quadrático ponderado, a métrica usual em correção automática de redações. O valor 0,42 indica
-  concordância moderada; entre corretores humanos, costuma ficar entre 0,6 e 0,8.
-- As previsões são comprimidas em direção à média, porque as notas extremas são raras nos dados.
-- Com 23 temas por conjunto, a variância entre sorteios de temas é alta: na validação, o modelo empatou com a
-  referência. Os números devem ser lidos como uma estimativa com incerteza.
+- O mmBERT-small erra **142** pontos na nota total, contra **136** do Qwen e **172** do chute, e tem o maior QWK
+  (0,43). Ele empata ou ganha nas competências C1 a C4.
+- **C5 (proposta de intervenção)** é o ponto fraco: o modelo subestima essa competência nos temas do teste, que
+  têm notas de C5 mais altas que as do treino (média 129 contra 115).
+- **QWK** é o kappa quadrático ponderado, a métrica usual em correção automática de redações. Valores em torno de
+  0,4 indicam concordância moderada; entre corretores humanos, costumam ficar entre 0,6 e 0,8.
+- As previsões ficam comprimidas em direção à média, porque as notas extremas são raras nos dados.
+""")
+
+    st.header("Modelo em uso: mmBERT-small")
+    st.markdown("""
+| Item | Valor |
+|---|---|
+| Modelo base | [jhu-clsp/mmBERT-small](https://huggingface.co/jhu-clsp/mmBERT-small) (MIT), arquitetura ModernBERT |
+| Cabeça | regressão com 5 saídas, média dos tokens (alvo = nota / 200) |
+| Entrada | `Tema: <título>` + `Redação:` + texto, sem truncamento (até 8.192 tokens; máx. ~1.450 no corpus) |
+| Otimização | AdamW, taxa 3e-5, 5% de aquecimento e decaimento linear, acumulação de 8, MSE, cálculo em bfloat16 |
+| Épocas | até 4, guardando a de menor erro na validação (parada antecipada: a 3ª) |
+| Memória | pico de ~2,7 GB de VRAM na maior redação |
+| Pós-processamento | arredondamento para o múltiplo de 40 mais próximo, limitado a [0, 200] |
+""")
+
+    st.header("Versão para o navegador")
+    st.markdown("""
+`python -m redacao.exportar` converte o modelo para **ONNX**, o formato usado pelo
+[Transformers.js](https://huggingface.co/docs/transformers.js) para rodar no navegador:
+
+- **Vocabulário em 8 bits:** o arquivo cai de ~560 MB para **~270 MB** sem mudar as notas. No teste, o erro total
+  fica em 139,5 e o QWK em 0,44.
+- **Camadas internas em precisão completa:** comprimir as multiplicações de matrizes para 8 bits distorce as
+  previsões deste modelo.
+- **No navegador**, com WebAssembly, a correção leva cerca de 2 segundos e as notas coincidem com as do Python.
 """)
 
     st.header("Como rodar")
     st.markdown("""
-É preciso Python 3.12+ e uma **GPU NVIDIA com CUDA e pelo menos 4 GB de VRAM** (exigência da quantização em
-4 bits do bitsandbytes). O modelo base, de cerca de 4 GB, é baixado do Hugging Face na primeira execução.
+Python 3.12+. Uma GPU NVIDIA acelera o treino, mas o app roda só com o processador.
 """)
     st.code(
         "pip install -r requirements.txt\n"
-        "python -m redacao.dados     # baixa, limpa e separa por tema\n"
-        "python -m redacao.treino    # treina e avalia no teste\n"
-        "streamlit run app.py        # abre o app",
+        "python -m redacao.dados       # baixa, limpa e separa por tema\n"
+        "python -m redacao.treino      # treina e avalia no teste\n"
+        "python -m redacao.exportar    # (opcional) gera a versão ONNX para o navegador\n"
+        "streamlit run app.py          # abre o app",
         language="bash",
     )
     st.markdown("Os testes (`pytest`) cobrem limpeza, separação, formato da entrada e métricas, e rodam sem GPU.")
-
     st.markdown(f"Código de **[{AUTOR}]({URL_AUTOR})** sob licença MIT.")
